@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from launchpad import config as launchpad_config
 from launchpad.backends.base import SubmitParams
+from launchpad.schemas import SubmitJobRequest
 from launchpad.workflow_executors import get_workflow_executor, workflow_executor_keys
 from launchpad.workflow_executors.base import UnknownWorkflowKeyError
 
@@ -163,6 +164,49 @@ def test_dogme_backend_submit_params_include_workflow_executor():
     assert local_kwargs["single_cell"] is True
     assert local_kwargs["single_cell_entity"] == "nucleus"
     assert local_kwargs["seqspec_md5"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "options", "expected_config"),
+    [
+        ("RNA", {}, (
+            "singleCell = false", "singleCellH5ad = true", "singleCellEntity = 'cell'",
+            "singleCellKit = null", "seqspecTemplate = null", "seqspecVariables = null",
+            "seqspecMd5 = true",
+        )),
+        ("CDNA", {
+            "single_cell": True, "single_cell_h5ad": False, "single_cell_entity": "nucleus",
+            "single_cell_kit": "parse-wt-v2", "seqspec_template": "/refs/custom.yaml",
+            "seqspec_variables": {"assay": "custom"}, "seqspec_md5": False,
+        }, (
+            "singleCell = true", "singleCellH5ad = false", "singleCellEntity = 'nucleus'",
+            "singleCellKit = 'parse-wt-v2'", "seqspecTemplate = '/refs/custom.yaml'",
+            "seqspecVariables = ['assay': 'custom']", "seqspecMd5 = false",
+        )),
+    ],
+)
+async def test_dogme_remote_submit_params_reach_nextflow_config(mode, options, expected_config):
+    executor = get_workflow_executor("dogme")
+    request = SubmitJobRequest(
+        project_id="project", user_id="user", ssh_profile_id="profile", sample_name="sample", mode=mode,
+        input_directory="/remote/input", execution_mode="slurm", **options,
+    )
+    params = SubmitParams(**executor.build_backend_submit_params(
+        request=request, workflow_number=1, max_gpu_tasks=None,
+    ))
+    profile = SimpleNamespace(
+        remote_base_path="/remote/agoutic",
+        default_slurm_account=None, default_slurm_partition=None,
+        default_slurm_gpu_account=None, default_slurm_gpu_partition=None,
+    )
+    artifacts = await executor.remote_config_artifacts(
+        request=request, params=params, profile=profile, conn=None,
+        remote_work="/remote/agoutic/workflow1", staged_inputs={}, reference_assets={},
+    )
+
+    for expected in expected_config:
+        assert expected in artifacts["nextflow.config"]
 
 
 def test_dogme_remote_command_pins_selected_revision():

@@ -1,7 +1,11 @@
 import ast
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
 
 
 PART1_PATH = Path(__file__).resolve().parents[2] / "ui" / "appui_block_part1.py"
@@ -35,6 +39,7 @@ def _load_part1_namespace() -> dict:
         "_approval_fastq_sample_name",
         "_approval_has_generic_sample_name",
         "_approval_dogme_fastq_state",
+        "_default_dogme_accuracy",
         "_wf_pore_c_output_flag_values",
         "_approval_gate_field_visibility",
         "_split_cluster_modkit_paths",
@@ -60,6 +65,81 @@ def _load_part1_namespace() -> dict:
     module = ast.Module(body=selected_nodes, type_ignores=[])
     exec(compile(module, filename=str(PART1_PATH), mode="exec"), namespace)
     return namespace
+
+
+@pytest.mark.parametrize(
+    ("mode", "execution_mode", "single_cell", "expected"),
+    [
+        ("DNA", "slurm", False, (False, True, "cell", None, None, None, True)),
+        ("RNA", "local", False, (False, True, "cell", None, None, None, True)),
+        ("CDNA", "slurm", False, (False, True, "cell", None, None, None, True)),
+        ("CDNA", "slurm", True, (True, False, "nucleus", "parse-wt-v2", "/seqspec", {"x": 1}, False)),
+    ],
+)
+def test_job_approval_submits_single_cell_settings(mode, execution_mode, single_cell, expected):
+    namespace = _load_part1_namespace()
+    tree = ast.parse(PART1_PATH.read_text(), filename=str(PART1_PATH))
+    render = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "render_block_part1")
+    exec(compile(ast.Module(body=[render], type_ignores=[]), str(PART1_PATH), "exec"), namespace)
+
+    st = MagicMock()
+    st.session_state = {}
+    st.columns.side_effect = lambda count: [st for _ in range(count if isinstance(count, int) else len(count))]
+    st.selectbox.side_effect = lambda label, options, index=0, **kwargs: (
+        {"Entity": "nucleus", "Parse kit": "parse-wt-v2"}.get(label, options[index])
+    )
+    st.checkbox.side_effect = lambda label, value=False, **kwargs: {
+        "Single-cell or single-nucleus cDNA": single_cell,
+        "Generate H5AD outputs": False,
+        "Include FASTQ MD5 in seqspec": False,
+    }.get(label, value)
+    st.text_input.side_effect = lambda label, value="", **kwargs: "/seqspec" if label == "Seqspec template path" else value
+    st.text_area.side_effect = lambda label, value="", **kwargs: '{"x": 1}' if label == "Seqspec variables (JSON object)" else value
+    st.number_input.side_effect = lambda label, value=None, **kwargs: value
+    st.multiselect.side_effect = lambda label, options, default=None, **kwargs: default
+    st.form_submit_button.side_effect = lambda label, **kwargs: "Approve" in label and not kwargs.get("disabled")
+    request = MagicMock(return_value=SimpleNamespace(status_code=200))
+    namespace.update({
+        "st": st,
+        "json": json,
+        "LOCAL_DEFAULT_MAX_TASK_MEMORY_GB": 32,
+        "section_header": MagicMock(),
+        "status_chip": MagicMock(),
+        "metadata_row": MagicMock(),
+        "review_panel": MagicMock(),
+        "grouped_section": MagicMock(),
+        "_approval_dogme_fastq_state": lambda *args, **kwargs: {},
+        "_approval_gate_reference_genome_catalog": lambda *args: {},
+        "_approval_gate_genome_options": lambda catalog: ["mm39"],
+        "_approval_gate_genome_labels": lambda catalog: {},
+        "_normalize_reference_genome_selection": lambda selection, options: selection,
+    })
+    extracted = {
+        "sample_name": "sample",
+        "mode": mode,
+        "input_type": "pod5",
+        "input_directory": "/input",
+        "execution_mode": execution_mode,
+        "slurm_memory_gb": 64,
+    }
+    namespace["render_block_part1"](
+        btype="APPROVAL_GATE", block={}, content={"extracted_params": extracted},
+        status="PENDING", block_id="block-1", user={"id": "user"}, API_URL="http://api",
+        LIVE_JOB_STATUS_TIMEOUT_SECONDS=60, make_authenticated_request=request,
+        get_cached_job_status=MagicMock(), _render_md_with_dataframes=MagicMock(),
+        _render_embedded_dataframes=MagicMock(), _find_related_workflow_plan=MagicMock(),
+        _workflow_highlight_steps=MagicMock(), _render_workflow_plot_payload=MagicMock(),
+        show_metadata=MagicMock(), _load_user_ssh_profiles=lambda user_id: [],
+        _active_project_slug=MagicMock(), _slugify_project_name=MagicMock(),
+        _render_profile_path_template=MagicMock(), _block_timestamp=MagicMock(),
+    )
+
+    request.assert_called_once()
+    edited = request.call_args.kwargs["json"]["payload"]["edited_params"]
+    keys = ("single_cell", "single_cell_h5ad", "single_cell_entity", "single_cell_kit",
+            "seqspec_template", "seqspec_variables", "seqspec_md5")
+    assert tuple(edited[key] for key in keys) == expected
+    assert edited["execution_mode"] == execution_mode
 
 
 def test_default_cluster_modkit_profile_uses_tch_distribution_and_root_based_exports():

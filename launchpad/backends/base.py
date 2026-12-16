@@ -37,6 +37,13 @@ class SubmitParams:
     reference_genome: list[str] = field(default_factory=lambda: ["GRCh38"])
     modifications: str | None = None
     entry_point: str | None = None
+    single_cell: bool = False
+    single_cell_h5ad: bool = True
+    single_cell_entity: str = "cell"
+    single_cell_kit: str | None = None
+    seqspec_template: str | None = None
+    seqspec_variables: dict[str, Any] | None = None
+    seqspec_md5: bool = True
     modkit_filter_threshold: float = 0.9
     min_cov: int | None = None
     per_mod: int = 5

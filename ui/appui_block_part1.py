@@ -1048,13 +1048,6 @@ def render_block_part1(
                         sample_sheet = ""
                         cutter = _WF_PORE_C_DEFAULT_CUTTER
                         output_flags = {}
-                        single_cell = False
-                        single_cell_h5ad = True
-                        single_cell_entity = "cell"
-                        single_cell_kit = None
-                        seqspec_template = None
-                        seqspec_variables = None
-                        seqspec_md5 = True
 
                         if _field_visibility["show_mode"]:
                             mode_options = ["DNA", "RNA", "CDNA"]
@@ -1742,6 +1735,13 @@ def render_block_part1(
                         sample_sheet = ""
                         cutter = _WF_PORE_C_DEFAULT_CUTTER
                         output_flags = {}
+                        single_cell = False
+                        single_cell_h5ad = True
+                        single_cell_entity = "cell"
+                        single_cell_kit = None
+                        seqspec_template = None
+                        seqspec_variables = None
+                        seqspec_md5 = True
 
                         _blocking_fastq_clarification = None
                         _blocking_fastq_resolution = ""

@@ -11,6 +11,8 @@
 
 ### Bug Fixes
 
+- **Fixed DOGME bulk job approval:** Local and remote DNA, RNA, and bulk cDNA submissions no longer fail when single-cell options are not selected.
+- **Fixed remote DOGME submission parameters:** SLURM submissions now accept and forward bulk and single-cell cDNA settings to the remote Nextflow configuration.
 - **Rendered literature search results as cited summaries:** Literature results now show paper titles, identifiers, source links, and evidence-attributed summaries instead of abbreviated JSON or a nonexistent interactive-table claim. Internal user IDs are excluded from displayed literature provenance.
 - **Recognized the literature search tool during chat validation:** `search_literature` DATA_CALL tags no longer produce a false unknown-tool warning.
 - **Kept literature identifiers attached to the correct paper:** DOI and PMC identifiers are read from the article's own citation record, not from identifiers belonging to its cited references.
