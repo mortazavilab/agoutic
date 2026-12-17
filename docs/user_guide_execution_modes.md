@@ -228,6 +228,11 @@ Visualization and biological interpretation
 - Analyzer operates on local-accessible files only
 - Remote-only results must be copied back before downstream analysis
 
+Use `analyze all workflows` or `/analyze all workflows` to run a separate post-run
+analysis for each tracked or on-disk workflow in the active project. Workflows
+without ready results are reported rather than analyzed. This analyzes results;
+it does not reconcile BAMs.
+
 ## Reconcile Annotated BAMs
 
 Use reconcile when you want to merge or compare annotated BAM outputs across multiple workflows that share the same reference and annotation context.

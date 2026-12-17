@@ -75,6 +75,14 @@ _NL_ANALYZE_WORKFLOW = re.compile(
     r"^(?:please\s+)?analy[sz]e(?:\s+(?:results?\s+(?:for|of)\s+)?)?(workflow\S*(?:[\s,]+(?:and\s+)?workflow\S*)*)$",
     re.IGNORECASE | re.DOTALL,
 )
+_NL_ANALYZE_ALL_WORKFLOWS = re.compile(
+    r"^(?:please\s+)?analy[sz]e\s+(?:all\s+)?(?:the\s+)?workflows(?:\s+in\s+(?:this|the)\s+project)?[.!?]?$",
+    re.IGNORECASE,
+)
+_ALL_WORKFLOWS = re.compile(
+    r"^(?:all\s+)?(?:the\s+)?workflows(?:\s+in\s+(?:this|the)\s+project)?[.!?]?$",
+    re.IGNORECASE,
+)
 _NL_SUMMARIZE = re.compile(r"^(?:please\s+)?summari[sz]e(?:\s+(.+))?$", re.IGNORECASE | re.DOTALL)
 _NL_DELETE = re.compile(r"^(?:please\s+)?delete(?:\s+(.+))?$", re.IGNORECASE | re.DOTALL)
 _NL_CLEAN = re.compile(r"^(?:please\s+)?clean(?:\s+(.+))?$", re.IGNORECASE | re.DOTALL)
@@ -296,6 +304,11 @@ def _command_with_refs(action: str, raw_refs: str | None = None, **kwargs) -> Wo
         workflow_refs=refs,
         **kwargs,
     )
+
+
+def _reanalyze_command_with_refs(raw_refs: str | None) -> WorkflowCommand:
+    text = str(raw_refs or "").strip()
+    return _command_with_refs("reanalyze", "workflows" if _ALL_WORKFLOWS.fullmatch(text) else text)
 
 
 def _clean_command_with_refs(raw_refs: str | None) -> WorkflowCommand:
@@ -726,7 +739,7 @@ def _iter_project_workflow_dirs(project_dir: str | None) -> list[Path]:
     return workflow_dirs
 
 
-def _expand_clean_target_refs(session: Session, project_id: str, refs: list[str], project_dir: str | None, *, remote: bool) -> list[str]:
+def _expand_workflow_target_refs(session: Session, project_id: str, refs: list[str], project_dir: str | None, *, remote: bool) -> list[str]:
     expanded_refs: list[str] = []
     seen_refs: set[str] = set()
 
@@ -786,7 +799,7 @@ def parse_workflow_command(message: str) -> WorkflowCommand | None:
 
     match = _SLASH_REANALYZE.match(msg)
     if match:
-        return _command_with_refs("reanalyze", match.group(1))
+        return _reanalyze_command_with_refs(match.group(1))
 
     match = _SLASH_SUMMARIZE.match(msg)
     if match:
@@ -826,11 +839,14 @@ def detect_workflow_intent(message: str) -> WorkflowCommand | None:
 
     match = _NL_RERUN_ANALYSIS.match(msg)
     if match:
-        return _command_with_refs("reanalyze", match.group(1))
+        return _reanalyze_command_with_refs(match.group(1))
+
+    if _NL_ANALYZE_ALL_WORKFLOWS.match(msg):
+        return _reanalyze_command_with_refs("workflows")
 
     match = _NL_ANALYZE_WORKFLOW.match(msg)
     if match:
-        return _command_with_refs("reanalyze", match.group(1))
+        return _reanalyze_command_with_refs(match.group(1))
 
     match = _NL_SUMMARIZE.match(msg)
     if match:
@@ -842,7 +858,7 @@ def detect_workflow_intent(message: str) -> WorkflowCommand | None:
 
     match = _NL_REANALYZE.match(msg)
     if match:
-        return _command_with_refs("reanalyze", match.group(1))
+        return _reanalyze_command_with_refs(match.group(1))
 
     match = _NL_DELETE.match(msg)
     if match:
@@ -964,7 +980,7 @@ async def execute_workflow_command(
 
     target_refs = _resolve_command_refs(session, project_id, command)
     if command.action == "clean":
-        target_refs = _expand_clean_target_refs(session, project_id, target_refs, project_dir, remote=bool(command.remote))
+        target_refs = _expand_workflow_target_refs(session, project_id, target_refs, project_dir, remote=bool(command.remote))
     if command.action in {"rerun", "delete", "sync", "cancel_sync", "clean"} and not target_refs:
         return _missing_workflow_target_message(command.action)
 

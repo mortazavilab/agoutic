@@ -29,6 +29,7 @@ from cortex.memory_commands import (
 )
 from cortex.skill_commands import detect_skill_intent, execute_skill_command, parse_skill_command, resolve_skill_key
 from cortex.workflow_commands import (
+    _expand_workflow_target_refs,
     detect_workflow_intent,
     execute_manual_workflow_analysis,
     execute_use_workflow,
@@ -486,25 +487,33 @@ class WorkflowReanalyzeStage:
     async def run(self, ctx: ChatContext) -> None:
         workflow_cmd = parse_workflow_command(ctx.message) or detect_workflow_intent(ctx.message)
         workflow_refs = workflow_cmd.workflow_refs or ([workflow_cmd.workflow_ref] if workflow_cmd.workflow_ref else [])
-        if not workflow_refs:
+        project_dir = _resolve_workflow_command_project_dir(ctx)
+        wants_all = any(ref.lower() == "workflows" for ref in workflow_refs)
+        if wants_all:
+            workflow_refs = _expand_workflow_target_refs(
+                ctx.session, ctx.project_id, workflow_refs, project_dir, remote=False,
+            )
+        elif not workflow_refs:
             workflow_refs = [""]
 
         created_blocks = []
-        errors = []
+        analyzed_refs = []
+        errors = ["No workflows found in this project, or its directory is unavailable."] if wants_all and not workflow_refs else []
         for workflow_ref in workflow_refs:
-            cmd = workflow_cmd if workflow_ref == workflow_cmd.workflow_ref else type(workflow_cmd)(
+            cmd = workflow_cmd if not workflow_ref else type(workflow_cmd)(
                 **{**workflow_cmd.__dict__, "workflow_ref": workflow_ref, "workflow_refs": [workflow_ref]}
             )
             agent_block, error_markdown = await execute_manual_workflow_analysis(
                 ctx.session,
                 cmd,
                 project_id=ctx.project_id,
-                project_dir=_resolve_workflow_command_project_dir(ctx),
+                project_dir=project_dir,
                 owner_id=ctx.user.id,
                 model=ctx.model or "default",
             )
             if agent_block is not None:
                 created_blocks.append(agent_block)
+                analyzed_refs.append(workflow_ref)
             elif error_markdown:
                 errors.append(error_markdown)
 
@@ -523,6 +532,10 @@ class WorkflowReanalyzeStage:
             return
 
         if errors:
+            success_message = (
+                "Analysis completed for: " + ", ".join(f"`{ref}`" for ref in analyzed_refs) + ".\n\n"
+                if len(workflow_refs) > 1 else ""
+            )
             resp = await _create_prompt_response(
                 ctx.session,
                 _req_shim(ctx),
@@ -530,7 +543,7 @@ class WorkflowReanalyzeStage:
                 ctx.user.id,
                 ctx.active_skill,
                 ctx.model or "default",
-                "\n".join(errors),
+                success_message + "\n".join(errors),
                 prompt_type="workflow_intent" if not ctx.message.strip().startswith("/") else "workflow_command",
             )
             ctx.short_circuit(resp)

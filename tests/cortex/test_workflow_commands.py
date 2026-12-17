@@ -90,6 +90,12 @@ class _CapturingAsyncClient(_FakeAsyncClient):
 
 
 class TestParseWorkflowCommand:
+    @pytest.mark.parametrize("message", ["/analyze all workflows", "/reanalyze all workflows"])
+    def test_parse_analyze_all_workflows(self, message):
+        assert parse_workflow_command(message) == WorkflowCommand(
+            action="reanalyze", workflow_ref="workflows", workflow_refs=["workflows"],
+        )
+
     def test_parse_list_tracked_slash_command(self):
         cmd = parse_workflow_command("/list-launchpad-workflows")
         assert cmd == WorkflowCommand(action="list_tracked")
@@ -180,6 +186,16 @@ class TestParseWorkflowCommand:
 
 
 class TestDetectWorkflowIntent:
+    @pytest.mark.parametrize("message", [
+        "analyze all workflows",
+        "analyse all the workflows in this project",
+        "reanalyze all workflows",
+    ])
+    def test_detect_analyze_all_workflows(self, message):
+        assert detect_workflow_intent(message) == WorkflowCommand(
+            action="reanalyze", workflow_ref="workflows", workflow_refs=["workflows"],
+        )
+
     def test_detect_natural_language_list_tracked_workflows(self):
         cmd = detect_workflow_intent("list launchpad workflows for this project")
         assert cmd == WorkflowCommand(action="list_tracked")
